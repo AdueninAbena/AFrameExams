@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Solara Oasis Resort — Interactive 3D Virtual Tour (A-Frame)</title>
+  <meta name="description" content="Explore Solara Oasis Resort, an interactive luxury desert oasis virtual tour built with A-Frame WebXR, custom ECS components, realistic PBR textures, and optimized GLB 3D models." />
+  <link rel="stylesheet" href="css/style.css" />
+  <!-- Local bundled A-Frame 1.6.0 for fast, reliable offline & subdomain loading -->
+  <script src="js/vendor/aframe.min.js"></script>
+  <!-- Custom A-Frame ECS components & HUD logic -->
+  <script src="js/components/resort-components.js"></script>
+</head>
+<body>
+
+  <!-- Loading Screen -->
+  <div id="loading-screen" role="status" aria-live="polite">
+    <div class="loader-emblem"></div>
+    <h1 class="loader-title">Solara Oasis</h1>
+    <p class="loader-subtitle">Luxury Desert Sanctuary</p>
+    <div class="loader-bar-wrap">
+      <div class="loader-bar" id="loader-bar"></div>
+    </div>
+    <p class="loader-status" id="loader-status">Initializing WebXR scene...</p>
+  </div>
+
+  <!-- Smooth Teleport Fade Curtain -->
+  <div id="fade-curtain"></div>
+
+  <!-- Top Brand & Time-of-Day Controls -->
+  <header class="hud-top">
+    <div class="brand-card">
+      <div class="brand-mark" aria-hidden="true">S</div>
+      <div>
+        <p class="brand-title">Solara Oasis</p>
+        <p class="brand-sub">Virtual Desert Resort Tour</p>
+      </div>
+    </div>
+
+    <div class="controls-group" role="toolbar" aria-label="Environment controls">
+      <button class="hud-btn" data-time="day" type="button">Day</button>
+      <button class="hud-btn active" data-time="golden" type="button">Sunset</button>
+      <button class="hud-btn" data-time="night" type="button">Night</button>
+      <span class="divider-v" aria-hidden="true"></span>
+      <button class="hud-btn" id="tour-btn" type="button">Guided Tour</button>
+      <button class="hud-btn hud-btn-accent" id="reserve-btn" type="button">Reserve</button>
+    </div>
+  </header>
+
+  <!-- Center Hover Tooltip -->
+  <div id="hover-label" aria-live="polite"></div>
+
+  <!-- Facility Info Card (Triggered by proximity or clicking hotspots) -->
+  <aside id="info-card" aria-live="polite">
+    <p class="info-eyebrow" id="info-eyebrow">Facility</p>
+    <div class="info-header">
+      <h2 class="info-title" id="info-title">Resort Overview</h2>
+      <button class="info-close" id="info-close" type="button" aria-label="Close info panel">&times;</button>
+    </div>
+    <p class="info-desc" id="info-desc"></p>
+    <div class="info-meta" id="info-tags"></div>
+    <div class="info-actions">
+      <div class="info-rate" id="info-rate"></div>
+      <button class="hud-btn hud-btn-accent" id="info-book-btn" type="button">Book Stay</button>
+    </div>
+  </aside>
+
+  <!-- Keyboard / Mouse Hint -->
+  <div class="control-hint">
+    Drag to look &middot; WASD / Arrows to walk &middot; Click glowing markers &amp; suite controls
+  </div>
+
+  <!-- Bottom Facility Quick-Navigation Dock -->
+  <nav class="hud-nav" aria-label="Resort locations">
+    <button class="hud-btn active" data-goto="entrance" type="button">Entrance</button>
+    <button class="hud-btn" data-goto="reception" type="button">Reception</button>
+    <button class="hud-btn" data-goto="pool" type="button">Oasis Pool</button>
+    <button class="hud-btn" data-goto="suite" type="button">Courtyard Suite</button>
+    <button class="hud-btn" data-goto="restaurant" type="button">Dining Terrace</button>
+    <button class="hud-btn" data-goto="fountain" type="button">Fountain Garden</button>
+    <button class="hud-btn" data-goto="firepit" type="button">Firepit Lounge</button>
+  </nav>
+
+  <!-- Mock Reservation Modal -->
+  <div id="booking-modal" role="dialog" aria-modal="true" aria-labelledby="booking-title">
+    <div class="modal-card">
+      <button class="modal-close" id="modal-close" type="button" aria-label="Close reservation dialog">&times;</button>
+      <p class="modal-eyebrow">Preview Inquiry</p>
+      <h2 class="modal-title" id="booking-title">Reserve Your Oasis Stay</h2>
+      <form id="booking-form">
+        <div class="form-grid">
+          <div class="form-field full">
+            <label for="guest-name">Full Name</label>
+            <input id="guest-name" type="text" placeholder="Amira Mensah" required />
+          </div>
+          <div class="form-field full">
+            <label for="room-type">Accommodation / Experience</label>
+            <select id="room-type">
+              <option value="Sandstone Courtyard Suite ($380/night)">Sandstone Courtyard Suite — $380 / night</option>
+              <option value="Oasis Poolside Villa ($520/night)">Oasis Poolside Villa — $520 / night</option>
+              <option value="Sunset Dining Table (Al-Fresco)">Al-Fresco Dune Restaurant Table</option>
+              <option value="Private Firepit Lounge Evening">Private Firepit &amp; Stargazing Evening</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="check-in">Check-in Date</label>
+            <input id="check-in" type="date" value="2027-01-15" required />
+          </div>
+          <div class="form-field">
+            <label for="stay-nights">Nights</label>
+            <input id="stay-nights" type="number" min="1" max="14" value="3" required />
+          </div>
+        </div>
+        <button class="modal-submit" type="submit">Confirm Preview Request</button>
+        <div class="booking-confirm" id="booking-confirm"></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       A-FRAME VIRTUAL RESORT SCENE
+       ===================================================================== -->
+  <a-scene
+    renderer="antialias: true; colorManagement: true; physicallyCorrectLights: true; toneMapping: ACESFilmic; toneMappingExposure: 1.04;"
+    shadow="type: pcfsoft"
+    vr-mode-ui="enabled: true"
+    loading-screen="enabled: false"
+    oasis-lighting-manager="mode: golden"
+    fog="type: exponential; color: #e6b485; density: 0.0078"
+  >
+    <!-- Preloaded Optimized Assets (All relative paths for /AFrameExams hosting) -->
+    <a-assets timeout="15000">
+      <!-- PBR Photorealistic Compressed Textures -->
+      <img id="tex-sand" src="assets/textures/desert_sand.jpg" crossorigin="anonymous" />
+      <img id="tex-sand-bump" src="assets/textures/desert_sand_bump.jpg" crossorigin="anonymous" />
+      <img id="tex-wall" src="assets/textures/sandstone_wall.jpg" crossorigin="anonymous" />
+      <img id="tex-wall-bump" src="assets/textures/sandstone_wall_bump.jpg" crossorigin="anonymous" />
+      <img id="tex-terra" src="assets/textures/terracotta_wall.jpg" crossorigin="anonymous" />
+      <img id="tex-travertine" src="assets/textures/travertine_tile.jpg" crossorigin="anonymous" />
+      <img id="tex-travertine-bump" src="assets/textures/travertine_tile_bump.jpg" crossorigin="anonymous" />
+      <img id="tex-teak" src="assets/textures/teak_wood.jpg" crossorigin="anonymous" />
+      <img id="tex-teak-bump" src="assets/textures/teak_wood_bump.jpg" crossorigin="anonymous" />
+      <img id="tex-mosaic" src="assets/textures/pool_mosaic.jpg" crossorigin="anonymous" />
+      <img id="tex-rug" src="assets/textures/kilim_rug.jpg" crossorigin="anonymous" />
+
+      <!-- 14 Custom Sculpted Optimized GLB 3D Models (904 KB total) -->
+      <a-asset-item id="mod-arch" src="assets/models/moroccan_arch_gateway.glb"></a-asset-item>
+      <a-asset-item id="mod-palm" src="assets/models/date_palm.glb"></a-asset-item>
+      <a-asset-item id="mod-agave" src="assets/models/desert_agave.glb"></a-asset-item>
+      <a-asset-item id="mod-rock" src="assets/models/desert_rock_cluster.glb"></a-asset-item>
+      <a-asset-item id="mod-dunes" src="assets/models/desert_dune_ring.glb"></a-asset-item>
+      <a-asset-item id="mod-lounger" src="assets/models/sun_lounger.glb"></a-asset-item>
+      <a-asset-item id="mod-umbrella" src="assets/models/resort_umbrella.glb"></a-asset-item>
+      <a-asset-item id="mod-amphora" src="assets/models/amphora_planter.glb"></a-asset-item>
+      <a-asset-item id="mod-lantern" src="assets/models/brass_lantern.glb"></a-asset-item>
+      <a-asset-item id="mod-fountain" src="assets/models/oasis_fountain.glb"></a-asset-item>
+      <a-asset-item id="mod-bed" src="assets/models/canopy_bed.glb"></a-asset-item>
+      <a-asset-item id="mod-dining" src="assets/models/dining_set.glb"></a-asset-item>
+      <a-asset-item id="mod-desk" src="assets/models/reception_desk.glb"></a-asset-item>
+      <a-asset-item id="mod-firepit" src="assets/models/sunken_firepit.glb"></a-asset-item>
+    </a-assets>
+
+    <!-- ===================== LIGHTING & SKY ===================== -->
+    <a-sky id="oasis-sky" radius="160"></a-sky>
+    <a-entity id="night-stars"></a-entity>
+    <a-sphere id="sky-orb" radius="5.2" position="-98 16 35"></a-sphere>
+
+    <!-- Animated drifting desert clouds -->
+    <a-entity desert-clouds="count: 9"></a-entity>
+    <!-- Floating warm night/dusk fireflies -->
+    <a-entity id="oasis-fireflies" firefly-motes="count: 28" visible="true"></a-entity>
+
+    <!-- Global Lighting Rig -->
+    <a-entity id="ambient-light" light="type: ambient; color: #ffe2be; intensity: 0.24"></a-entity>
+    <a-entity id="hemi-light" light="type: hemisphere; color: #f8c394; groundColor: #8b6344; intensity: 0.62"></a-entity>
+    <a-entity
+      id="sun-light"
+      position="-26 11 16"
+      light="type: directional; color: #ffbe7d; intensity: 1.48; castShadow: true; shadowMapWidth: 2048; shadowMapHeight: 2048; shadowCameraLeft: -28; shadowCameraRight: 28; shadowCameraTop: 28; shadowCameraBottom: -28; shadowCameraNear: 2; shadowCameraFar: 90; shadowBias: -0.0005;"
+    ></a-entity>
+
+    <!-- ===================== CAMERA & USER CONTROLS ===================== -->
+    <a-entity id="camera-rig" position="0 0 25.0" rotation="0 0 0">
+      <a-entity
+        id="player-camera"
+        camera="fov: 62; near: 0.1; far: 260"
+        position="0 1.65 0"
+        look-controls="pointerLockEnabled: false"
+        wasd-controls="acceleration: 28"
+      >
+        <!-- Subtle brass cursor reticle for hover & click interaction -->
+        <a-entity
+          cursor="rayOrigin: mouse"
+          raycaster="objects: .clickable; far: 45"
+        ></a-entity>
+      </a-entity>
+    </a-entity>
+
+    <!-- ===================== TERRAIN & HORIZON ===================== -->
+    <!-- Vast golden desert floor -->
+    <a-plane
+      position="0 -0.04 0"
+      rotation="-90 0 0"
+      width="280"
+      height="280"
+      material="src: #tex-sand; bumpMap: #tex-sand-bump; bumpScale: 0.06; roughness: 0.96; metalness: 0.0"
+      texture-repeat="x: 36; y: 36"
+      shadow="receive: true"
+    ></a-plane>
+
+    <!-- Sculpted 360-degree Sahara dune ridge ring -->
+    <a-gltf-model src="#mod-dunes" position="0 -0.05 0" gltf-shadows="cast: false; receive: true"></a-gltf-model>
+
+    <!-- Main Honed Travertine Courtyard Plaza (y top = 0.0) -->
+    <a-box
+      position="0 -0.06 -0.5"
+      width="39"
+      height="0.12"
+      depth="36"
+      material="src: #tex-travertine; bumpMap: #tex-travertine-bump; bumpScale: 0.025; roughness: 0.72; metalness: 0.02"
+      texture-repeat="x: 13; y: 12"
+      shadow="receive: true"
+    ></a-box>
+
+    <!-- Arrival Processional Stone Walkway (passes straight through the arch gateway) -->
+    <a-box
+      position="0 -0.05 22.8"
+      width="4.4"
+      height="0.12"
+      depth="12"
+      material="src: #tex-travertine; bumpMap: #tex-travertine-bump; bumpScale: 0.02; roughness: 0.74"
+      texture-repeat="x: 2; y: 5"
+      shadow="receive: true"
+    ></a-box>
+
+    <!-- Low Adobe Courtyard Perimeter Walls (with wide open scenic desert dune vistas) -->
+    <a-entity id="compound-walls">
+      <!-- South front flank walls extending out from horseshoe gateway -->
+      <a-box position="-11.8 0.95 19" width="15.2" height="1.9" depth="0.55" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.03; roughness: 0.9" texture-repeat="x: 5; y: 1" shadow="cast: true; receive: true"></a-box>
+      <a-box position="-11.8 1.96 19" width="15.4" height="0.12" depth="0.72" color="#efe5d4" roughness="0.75"></a-box>
+      <a-box position="11.8 0.95 19" width="15.2" height="1.9" depth="0.55" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.03; roughness: 0.9" texture-repeat="x: 5; y: 1" shadow="cast: true; receive: true"></a-box>
+      <a-box position="11.8 1.96 19" width="15.4" height="0.12" depth="0.72" color="#efe5d4" roughness="0.75"></a-box>
+      <!-- Low West & East retaining parapet curbs -->
+      <a-box position="-19.3 0.55 2" width="0.45" height="1.1" depth="34" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.03; roughness: 0.9" texture-repeat="x: 10; y: 1" shadow="cast: true; receive: true"></a-box>
+      <a-box position="-19.3 1.15 2" width="0.62" height="0.1" depth="34.2" color="#efe5d4" roughness="0.75"></a-box>
+      <a-box position="19.3 0.55 2" width="0.45" height="1.1" depth="34" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.03; roughness: 0.9" texture-repeat="x: 10; y: 1" shadow="cast: true; receive: true"></a-box>
+      <a-box position="19.3 1.15 2" width="0.62" height="0.1" depth="34.2" color="#efe5d4" roughness="0.75"></a-box>
+      <!-- North low infinity wall overlooking open dunes -->
+      <a-box position="0 0.48 -18.3" width="39" height="0.96" depth="0.45" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.03; roughness: 0.9" texture-repeat="x: 12; y: 0.5" shadow="cast: true; receive: true"></a-box>
+      <a-box position="0 1.0 18.3" visible="false"></a-box>
+      <a-box position="0 1.01 -18.3" width="39.2" height="0.1" depth="0.62" color="#efe5d4" roughness="0.75"></a-box>
+    </a-entity>
+
+    <!-- =====================================================================
+         FACILITY 1: GRAND HORSESHOE ARCH GATEWAY & RECEPTION PAVILION
+         ===================================================================== -->
+    <a-entity id="facility-entrance" proximity-trigger="facility: entrance; radius: 5.5">
+      <!-- Monumental carved entrance archway -->
+      <a-gltf-model src="#mod-arch" position="0 0 19" gltf-shadows="cast: true; receive: true"></a-gltf-model>
+
+      <!-- Gold resort signage plaque on the arch lintel -->
+      <a-box position="0 5.58 19.9" width="3.8" height="0.68" depth="0.08" color="#2e231b" metalness="0.2" roughness="0.6"></a-box>
+      <a-box position="0 5.58 19.89" width="3.9" height="0.76" depth="0.04" color="#cba152" metalness="0.82" roughness="0.3"></a-box>
+      <a-text value="SOLARA OASIS" position="0 5.64 19.96" align="center" color="#f3dfae" width="6.2" font="mozillavr"></a-text>
+      <a-text value="DESERT SANCTUARY" position="0 5.42 19.96" align="center" color="#d4b37a" width="2.9" font="mozillavr"></a-text>
+
+      <!-- Hanging brass lantern inside archway + warm arrival sconce lights -->
+      <a-cylinder position="0 4.65 19" radius="0.015" height="0.78" color="#8e6b2e" metalness="0.85"></a-cylinder>
+      <a-gltf-model src="#mod-lantern" position="0 3.22 19" scale="0.85 0.85 0.85"></a-gltf-model>
+      <a-entity class="lantern-light" position="0 3.65 19" light="type: point; color: #ffba66; intensity: 1.25; distance: 12; decay: 2"></a-entity>
+      <a-entity class="lantern-light" position="3.15 2.55 20.6" light="type: point; color: #ffba66; intensity: 0.7; distance: 7; decay: 2"></a-entity>
+
+      <!-- Reception Shade Pavilion (left of entry axis, open sightline to pool) -->
+      <a-entity id="reception-pavilion" position="-5.8 0 12.2">
+        <!-- Raised oiled teak deck platform -->
+        <a-box position="0 0.05 0" width="6.8" height="0.1" depth="5.0" material="src: #tex-teak; bumpMap: #tex-teak-bump; bumpScale: 0.02; roughness: 0.6" texture-repeat="x: 3; y: 2" shadow="receive: true"></a-box>
+        <!-- Warm terracotta feature wall behind desk -->
+        <a-box position="-3.22 1.65 0" width="0.34" height="3.2" depth="5.0" material="src: #tex-terra; bumpMap: #tex-wall-bump; bumpScale: 0.03; roughness: 0.86" texture-repeat="x: 2; y: 1.5" shadow="cast: true; receive: true"></a-box>
+        <!-- Pavilion logo text -->
+        <a-text value="RECEPTION & CONCIERGE" position="-3.02 2.45 0" rotation="0 90 0" align="center" color="#f5e7ca" width="4.4" font="mozillavr"></a-text>
+        <!-- 4 limewashed corner columns -->
+        <a-box position="-3.0 1.65 -2.25" width="0.36" height="3.2" depth="0.36" color="#efe5d4" roughness="0.72" shadow="cast: true"></a-box>
+        <a-box position="-3.0 1.65 2.25" width="0.36" height="3.2" depth="0.36" color="#efe5d4" roughness="0.72" shadow="cast: true"></a-box>
+        <a-box position="3.0 1.65 -2.25" width="0.36" height="3.2" depth="0.36" color="#efe5d4" roughness="0.72" shadow="cast: true"></a-box>
+        <a-box position="3.0 1.65 2.25" width="0.36" height="3.2" depth="0.36" color="#efe5d4" roughness="0.72" shadow="cast: true"></a-box>
+        <!-- Cedar pergola beam roof -->
+        <a-box position="0 3.3 -2.25" width="6.8" height="0.22" depth="0.22" color="#6b4528" roughness="0.65" shadow="cast: true"></a-box>
+        <a-box position="0 3.3 2.25" width="6.8" height="0.22" depth="0.22" color="#6b4528" roughness="0.65" shadow="cast: true"></a-box>
+        <a-box position="-2.4 3.44 0" width="0.14" height="0.18" depth="5.6" color="#7d5230" shadow="cast: true"></a-box>
+        <a-box position="-1.2 3.44 0" width="0.14" height="0.18" depth="5.6" color="#7d5230" shadow="cast: true"></a-box>
+        <a-box position="0 3.44 0" width="0.14" height="0.18" depth="5.6" color="#7d5230" shadow="cast: true"></a-box>
+        <a-box position="1.2 3.44 0" width="0.14" height="0.18" depth="5.6" color="#7d5230" shadow="cast: true"></a-box>
+        <a-box position="2.4 3.44 0" width="0.14" height="0.18" depth="5.6" color="#7d5230" shadow="cast: true"></a-box>
+        <!-- Fluted Reception Desk GLB (clickable!) -->
+        <a-gltf-model
+          src="#mod-desk"
+          position="-0.25 0.1 0"
+          rotation="0 90 0"
+          gltf-shadows="cast: true; receive: true"
+          interactive-hotspot="facility: entrance; label: Reception Desk — Click for check-in info"
+        ></a-gltf-model>
+        <!-- Accent lanterns & lighting -->
+        <a-gltf-model src="#mod-lantern" position="2.55 0.1 1.75" scale="0.9 0.9 0.9"></a-gltf-model>
+        <a-entity class="lantern-light" position="0.4 2.55 0" light="type: point; color: #ffbf73; intensity: 1.15; distance: 9; decay: 2"></a-entity>
+        <!-- Floating brass info marker -->
+        <a-octahedron
+          position="0.9 2.05 0"
+          radius="0.13"
+          material="color: #e6be6a; emissive: #d4a657; emissiveIntensity: 0.72; metalness: 0.25; roughness: 0.3"
+          animation="property: rotation; to: 0 360 0; loop: true; dur: 5200; easing: linear"
+          animation__bob="property: position; from: 0.9 1.98 0; to: 0.9 2.16 0; dir: alternate; loop: true; dur: 1800; easing: easeInOutSine"
+          interactive-hotspot="facility: entrance; label: View Reception Details"
+        ></a-octahedron>
+      </a-entity>
+
+      <!-- Flanking Arrival Lanterns & Terracotta Amphorae -->
+      <a-gltf-model src="#mod-amphora" position="-2.8 0 21.4" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="-2.8 0.85 21.4" scale="0.48 0.48 0.48"></a-gltf-model>
+      <a-gltf-model src="#mod-amphora" position="2.8 0 21.4" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="2.8 0.85 21.4" scale="0.48 0.48 0.48"></a-gltf-model>
+      <a-gltf-model src="#mod-lantern" position="-2.6 0 16.2" scale="0.9 0.9 0.9"></a-gltf-model>
+      <a-gltf-model src="#mod-lantern" position="2.6 0 16.2" scale="0.9 0.9 0.9"></a-gltf-model>
+    </a-entity>
+
+    <!-- =====================================================================
+         FACILITY 2: SUNKEN TURQUOISE OASIS POOL & SUN DECK
+         ===================================================================== -->
+    <a-entity id="facility-pool" position="0 0 -1.0" proximity-trigger="facility: pool; radius: 7.2">
+      <!-- Mosaic pool bottom -->
+      <a-plane
+        position="0 0.025 0"
+        rotation="-90 0 0"
+        width="10.8"
+        height="7.4"
+        material="src: #tex-mosaic; roughness: 0.25; metalness: 0.08"
+        texture-repeat="x: 5; y: 3.5"
+        shadow="receive: true"
+      ></a-plane>
+
+      <!-- Inner mosaic walls + raised honed travertine coping rim (authentic riad reflecting pool) -->
+      <!-- North & South coping walls -->
+      <a-box position="0 0.23 -3.95" width="12.0" height="0.46" depth="0.55" material="src: #tex-travertine; bumpMap: #tex-travertine-bump; bumpScale: 0.02; roughness: 0.65" texture-repeat="x: 6; y: 0.4" shadow="cast: true; receive: true"></a-box>
+      <a-box position="0 0.23 3.95" width="12.0" height="0.46" depth="0.55" material="src: #tex-travertine; bumpMap: #tex-travertine-bump; bumpScale: 0.02; roughness: 0.65" texture-repeat="x: 6; y: 0.4" shadow="cast: true; receive: true"></a-box>
+      <!-- East & West coping walls -->
+      <a-box position="-5.72 0.23 0" width="0.55" height="0.46" depth="7.4" material="src: #tex-travertine; bumpMap: #tex-travertine-bump; bumpScale: 0.02; roughness: 0.65" texture-repeat="x: 4; y: 0.4" shadow="cast: true; receive: true"></a-box>
+      <a-box position="5.72 0.23 0" width="0.55" height="0.46" depth="7.4" material="src: #tex-travertine; bumpMap: #tex-travertine-bump; bumpScale: 0.02; roughness: 0.65" texture-repeat="x: 4; y: 0.4" shadow="cast: true; receive: true"></a-box>
+      <!-- Subtle brass overhang accent trim -->
+      <a-box position="0 0.48 -3.95" width="12.16" height="0.06" depth="0.68" color="#f2eadc" roughness="0.55"></a-box>
+      <a-box position="0 0.48 3.95" width="12.16" height="0.06" depth="0.68" color="#f2eadc" roughness="0.55"></a-box>
+      <a-box position="-5.72 0.48 0" width="0.68" height="0.06" depth="7.5" color="#f2eadc" roughness="0.55"></a-box>
+      <a-box position="5.72 0.48 0" width="0.68" height="0.06" depth="7.5" color="#f2eadc" roughness="0.55"></a-box>
+
+      <!-- Animated Caustic Swimming Pool Water Surface -->
+      <a-entity position="0 0.36 0" pool-water="width: 10.9; depth: 7.4; speed: 0.065"></a-entity>
+
+      <!-- Underwater LED lights (glow vividly in Sunset & Night modes) -->
+      <a-entity class="pool-led" position="-3.2 0.3 0" light="type: point; color: #36e0d8; intensity: 0.85; distance: 11; decay: 2"></a-entity>
+      <a-entity class="pool-led" position="3.2 0.3 0" light="type: point; color: #36e0d8; intensity: 0.85; distance: 11; decay: 2"></a-entity>
+
+      <!-- Oiled Teak Poolside Lounger Deck (South-West & South-East edges) -->
+      <a-box position="-3.4 0.02 5.9" width="6.2" height="0.04" depth="2.8" material="src: #tex-teak; bumpMap: #tex-teak-bump; bumpScale: 0.02; roughness: 0.62" texture-repeat="x: 3; y: 1.5" shadow="receive: true"></a-box>
+      <a-gltf-model src="#mod-lounger" position="-4.9 0.04 5.9" rotation="0 180 0" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-lounger" position="-2.0 0.04 5.9" rotation="0 180 0" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-umbrella" position="-3.45 0.04 6.5" gltf-shadows></a-gltf-model>
+
+      <a-box position="3.4 0.02 5.9" width="6.2" height="0.04" depth="2.8" material="src: #tex-teak; bumpMap: #tex-teak-bump; bumpScale: 0.02; roughness: 0.62" texture-repeat="x: 3; y: 1.5" shadow="receive: true"></a-box>
+      <a-gltf-model src="#mod-lounger" position="2.0 0.04 5.9" rotation="0 180 0" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-lounger" position="4.9 0.04 5.9" rotation="0 180 0" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-umbrella" position="3.45 0.04 6.5" gltf-shadows></a-gltf-model>
+
+      <!-- Corner Brass Lanterns framing the Oasis Pool -->
+      <a-gltf-model src="#mod-lantern" position="-6.2 0 -4.2" scale="0.88 0.88 0.88"></a-gltf-model>
+      <a-gltf-model src="#mod-lantern" position="6.2 0 -4.2" scale="0.88 0.88 0.88"></a-gltf-model>
+      <a-gltf-model src="#mod-lantern" position="-6.2 0 4.2" scale="0.88 0.88 0.88"></a-gltf-model>
+      <a-gltf-model src="#mod-lantern" position="6.2 0 4.2" scale="0.88 0.88 0.88"></a-gltf-model>
+
+      <!-- Interactive Hotspot Marker -->
+      <a-octahedron
+        position="0 1.38 4.25"
+        radius="0.13"
+        material="color: #5ee5e1; emissive: #2abdb8; emissiveIntensity: 0.72; metalness: 0.2; roughness: 0.3"
+        animation="property: rotation; to: 0 360 0; loop: true; dur: 5200; easing: linear"
+        animation__bob="property: position; from: 0 1.32 4.25; to: 0 1.48 4.25; dir: alternate; loop: true; dur: 1900; easing: easeInOutSine"
+        interactive-hotspot="facility: pool; label: View Oasis Pool Details"
+      ></a-octahedron>
+    </a-entity>
+
+    <!-- =====================================================================
+         FACILITY 3: SANDSTONE COURTYARD SUITE (FULLY FURNISHED VILLA)
+         ===================================================================== -->
+    <a-entity id="facility-suite" position="-14.2 0 -1.2" proximity-trigger="facility: suite; radius: 6.2">
+      <!-- Interior Travertine Floor -->
+      <a-box position="0 0.04 0" width="7.2" height="0.08" depth="7.6" material="src: #tex-travertine; bumpMap: #tex-travertine-bump; bumpScale: 0.02; roughness: 0.65" texture-repeat="x: 3; y: 3" shadow="receive: true"></a-box>
+      <!-- Private East Teak Patio Deck -->
+      <a-box position="4.7 0.03 0" width="2.4" height="0.06" depth="7.6" material="src: #tex-teak; bumpMap: #tex-teak-bump; bumpScale: 0.02; roughness: 0.6" texture-repeat="x: 1.5; y: 3.5" shadow="receive: true"></a-box>
+
+      <!-- Adobe Limewash Walls -->
+      <!-- Back West Wall -->
+      <a-box position="-3.45 1.85 0" width="0.34" height="3.6" depth="7.6" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.035; roughness: 0.88" texture-repeat="x: 3; y: 1.5" shadow="cast: true; receive: true"></a-box>
+      <!-- North Wall -->
+      <a-box position="0 1.85 -3.65" width="7.2" height="3.6" depth="0.34" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.035; roughness: 0.88" texture-repeat="x: 3; y: 1.5" shadow="cast: true; receive: true"></a-box>
+      <!-- South Wall -->
+      <a-box position="0 1.85 3.65" width="7.2" height="3.6" depth="0.34" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.035; roughness: 0.88" texture-repeat="x: 3; y: 1.5" shadow="cast: true; receive: true"></a-box>
+      <!-- East Facade (left & right of 3.2m wide sliding glass door + lintel) -->
+      <a-box position="3.45 1.85 -2.65" width="0.34" height="3.6" depth="2.3" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.035; roughness: 0.88" texture-repeat="x: 1; y: 1.5" shadow="cast: true; receive: true"></a-box>
+      <a-box position="3.45 1.85 2.65" width="0.34" height="3.6" depth="2.3" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.035; roughness: 0.88" texture-repeat="x: 1; y: 1.5" shadow="cast: true; receive: true"></a-box>
+      <a-box position="3.45 3.15 0" width="0.34" height="1.0" depth="3.2" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.035; roughness: 0.88" shadow="cast: true; receive: true"></a-box>
+
+      <!-- Flat Desert Parapet Roof + Wooden Vigas Beam Ends -->
+      <a-box position="0 3.75 0" width="7.6" height="0.28" depth="8.0" material="src: #tex-wall; bumpMap: #tex-wall-bump; bumpScale: 0.02; roughness: 0.88" shadow="cast: true; receive: true"></a-box>
+      <!-- Low parapet coping lip -->
+      <a-box position="3.68 4.02 0" width="0.28" height="0.34" depth="8.0" color="#efe5d4" roughness="0.72" shadow="cast: true"></a-box>
+      <a-box position="-3.68 4.02 0" width="0.28" height="0.34" depth="8.0" color="#efe5d4" roughness="0.72"></a-box>
+      <a-box position="0 4.02 -3.86" width="7.6" height="0.34" depth="0.28" color="#efe5d4" roughness="0.72"></a-box>
+      <a-box position="0 4.02 3.86" width="7.6" height="0.34" depth="0.28" color="#efe5d4" roughness="0.72"></a-box>
+      <!-- Traditional desert timber viga rafters protruding above doorway -->
+      <a-cylinder position="3.82 3.45 -2.2" rotation="0 0 90" radius="0.08" height="0.9" color="#5c3a20"></a-cylinder>
+      <a-cylinder position="3.82 3.45 -1.1" rotation="0 0 90" radius="0.08" height="0.9" color="#5c3a20"></a-cylinder>
+      <a-cylinder position="3.82 3.45 0" rotation="0 0 90" radius="0.08" height="0.9" color="#5c3a20"></a-cylinder>
+      <a-cylinder position="3.82 3.45 1.1" rotation="0 0 90" radius="0.08" height="0.9" color="#5c3a20"></a-cylinder>
+      <a-cylinder position="3.82 3.45 2.2" rotation="0 0 90" radius="0.08" height="0.9" color="#5c3a20"></a-cylinder>
+
+      <!-- Fixed Glass Side Panel + Interactive Sliding Glass Door (Click to slide!) -->
+      <a-entity position="3.38 1.38 -0.78">
+        <a-box width="0.06" height="2.62" depth="1.62" color="#5c3a20" wireframe="false" opacity="0.22" transparent="true"></a-box>
+        <a-box position="0 0 -0.79" width="0.1" height="2.66" depth="0.08" color="#4a311e"></a-box>
+        <a-box position="0 0 0.79" width="0.1" height="2.66" depth="0.08" color="#4a311e"></a-box>
+      </a-entity>
+      <a-entity id="suite-sliding-door" position="3.48 1.38 -0.74" sliding-door="slideOffset: 1.5; closedZ: 0.76; open: true">
+        <a-box width="0.06" height="2.62" depth="1.62" color="#d4eded" metalness="0.18" roughness="0.06" opacity="0.38" transparent="true"></a-box>
+        <!-- Dark teak/bronze door frame -->
+        <a-box position="0 1.30 0" width="0.11" height="0.09" depth="1.66" color="#4a311e"></a-box>
+        <a-box position="0 -1.28 0" width="0.11" height="0.09" depth="1.66" color="#4a311e"></a-box>
+        <a-box position="0 0 -0.80" width="0.11" height="2.66" depth="0.09" color="#4a311e"></a-box>
+        <a-box position="0 0 0.80" width="0.11" height="2.66" depth="0.09" color="#4a311e"></a-box>
+        <!-- Brass pull handle -->
+        <a-cylinder position="0.10 -0.05 0.62" radius="0.022" height="0.48" color="#cba152" metalness="0.88" roughness="0.25"></a-cylinder>
+      </a-entity>
+
+      <!-- Warm Terracotta Feature Headboard Wall Inside -->
+      <a-box position="-3.25 1.85 0" width="0.08" height="3.2" depth="4.6" material="src: #tex-terra; bumpMap: #tex-wall-bump; bumpScale: 0.02; roughness: 0.86" texture-repeat="x: 2; y: 1.5"></a-box>
+
+      <!-- King-size Four-Poster Canopy Bed GLB -->
+      <a-gltf-model src="#mod-bed" position="-1.75 0.08 0" rotation="0 90 0" gltf-shadows="cast: true; receive: true"></a-gltf-model>
+
+      <!-- Hand-Woven Moroccan Kilim Rug -->
+      <a-plane position="0.2 0.085 0" rotation="-90 0 0" width="3.4" height="4.4" material="src: #tex-rug; roughness: 0.94" shadow="receive: true"></a-plane>
+
+      <!-- Nightstands + Warm Lamps (toggled by clickable wall switch!) -->
+      <a-box position="-2.75 0.34 -1.65" width="0.56" height="0.52" depth="0.56" color="#6b4528" roughness="0.58" shadow="cast: true"></a-box>
+      <a-cylinder position="-2.75 0.72 -1.65" radius="0.08" height="0.26" color="#cba152" metalness="0.85"></a-cylinder>
+      <a-cone position="-2.75 0.94 -1.65" radius-bottom="0.20" radius-top="0.12" height="0.24" color="#f5ebd6" emissive="#ffc470" emissive-intensity="0.55"></a-cone>
+      <a-entity class="suite-lamp" position="-2.5 1.1 -1.65" light="type: point; color: #ffcb80; intensity: 1.55; distance: 6.5; decay: 2"></a-entity>
+
+      <a-box position="-2.75 0.34 1.65" width="0.56" height="0.52" depth="0.56" color="#6b4528" roughness="0.58" shadow="cast: true"></a-box>
+      <a-cylinder position="-2.75 0.72 1.65" radius="0.08" height="0.26" color="#cba152" metalness="0.85"></a-cylinder>
+      <a-cone position="-2.75 0.94 1.65" radius-bottom="0.20" radius-top="0.12" height="0.24" color="#f5ebd6" emissive="#ffc470" emissive-intensity="0.55"></a-cone>
+      <a-entity class="suite-lamp" position="-2.5 1.1 1.65" light="type: point; color: #ffcb80; intensity: 1.55; distance: 6.5; decay: 2"></a-entity>
+
+      <!-- Clickable Brass Wall Light Switch inside right doorway -->
+      <a-box position="3.24 1.28 1.9" width="0.04" height="0.20" depth="0.14" color="#efe5d4"></a-box>
+      <a-box position="3.21 1.28 1.9" width="0.04" height="0.10" depth="0.06" color="#d4a657" room-light-switch="on: true"></a-box>
+
+      <!-- Interactive Multi-Speed Teak Ceiling Fan (Click to cycle Off / Low / High!) -->
+      <a-entity position="0.1 3.36 0">
+        <a-cylinder radius="0.04" height="0.5" color="#4a311e"></a-cylinder>
+        <a-entity position="0 -0.24 0" ceiling-fan="speedLevel: 1">
+          <a-cylinder radius="0.16" height="0.12" color="#cba152" metalness="0.8" roughness="0.3"></a-cylinder>
+          <a-box position="0.62 0 0" width="1.05" height="0.03" depth="0.16" color="#6b4528" roughness="0.5"></a-box>
+          <a-box position="-0.62 0 0" width="1.05" height="0.03" depth="0.16" color="#6b4528" roughness="0.5"></a-box>
+          <a-box position="0 0 0.62" width="0.16" height="0.03" depth="1.05" color="#6b4528" roughness="0.5"></a-box>
+          <a-box position="0 0 -0.62" width="0.16" height="0.03" depth="1.05" color="#6b4528" roughness="0.5"></a-box>
+        </a-entity>
+      </a-entity>
+
+      <!-- Patio planters & brass suite sign -->
+      <a-gltf-model src="#mod-amphora" position="4.8 0.06 -2.6" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="4.8 0.92 -2.6" scale="0.46 0.46 0.46"></a-gltf-model>
+      <a-gltf-model src="#mod-amphora" position="4.8 0.06 2.6" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="4.8 0.92 2.6" scale="0.46 0.46 0.46"></a-gltf-model>
+      <a-gltf-model src="#mod-lantern" position="4.8 0.06 1.85" scale="0.72 0.72 0.72"></a-gltf-model>
+
+      <!-- Floating hotspot marker neatly beside patio edge (never blocks doorway) -->
+      <a-octahedron
+        position="5.05 1.55 -2.2"
+        radius="0.13"
+        material="color: #e6be6a; emissive: #d4a657; emissiveIntensity: 0.72; metalness: 0.25; roughness: 0.3"
+        animation="property: rotation; to: 0 360 0; loop: true; dur: 5200; easing: linear"
+        animation__bob="property: position; from: 5.05 1.48 -2.2; to: 5.05 1.66 -2.2; dir: alternate; loop: true; dur: 1850; easing: easeInOutSine"
+        interactive-hotspot="facility: suite; label: Courtyard Suite — Click for rates & info"
+      ></a-octahedron>
+    </a-entity>
+
+    <!-- =====================================================================
+         FACILITY 4: AL-FRESCO OASIS RESTAURANT & DINING TERRACE
+         ===================================================================== -->
+    <a-entity id="facility-restaurant" position="0 0 -13.2" proximity-trigger="facility: restaurant; radius: 6.8">
+      <!-- Raised Oiled Teak Terrace Deck -->
+      <a-box position="0 0.05 0" width="14.2" height="0.1" depth="7.0" material="src: #tex-teak; bumpMap: #tex-teak-bump; bumpScale: 0.025; roughness: 0.62" texture-repeat="x: 6; y: 3" shadow="receive: true"></a-box>
+      <!-- Warm Terracotta Feature Back Wall -->
+      <a-box position="0 1.85 -3.35" width="14.2" height="3.5" depth="0.38" material="src: #tex-terra; bumpMap: #tex-wall-bump; bumpScale: 0.035; roughness: 0.86" texture-repeat="x: 5; y: 1.5" shadow="cast: true; receive: true"></a-box>
+      <a-text value="DUNE TERRACE RESTAURANT" position="0 2.75 -3.12" align="center" color="#f7e8ca" width="8.0" font="mozillavr"></a-text>
+
+      <!-- Teak & Travertine Bar / Buffet Counter -->
+      <a-box position="0 0.56 -2.35" width="7.2" height="0.92" depth="0.88" color="#6b4528" roughness="0.58" shadow="cast: true; receive: true"></a-box>
+      <a-box position="0 1.05 -2.35" width="7.45" height="0.08" depth="1.06" material="src: #tex-travertine; roughness: 0.55" texture-repeat="x: 4; y: 1"></a-box>
+
+      <!-- 6 Limewashed Pergola Columns -->
+      <a-box position="-6.7 1.78 3.1" width="0.38" height="3.4" depth="0.38" color="#efe5d4" roughness="0.72" shadow="cast: true"></a-box>
+      <a-box position="-2.2 1.78 3.1" width="0.38" height="3.4" depth="0.38" color="#efe5d4" roughness="0.72" shadow="cast: true"></a-box>
+      <a-box position="2.2 1.78 3.1" width="0.38" height="3.4" depth="0.38" color="#efe5d4" roughness="0.72" shadow="cast: true"></a-box>
+      <a-box position="6.7 1.78 3.1" width="0.38" height="3.4" depth="0.38" color="#efe5d4" roughness="0.72" shadow="cast: true"></a-box>
+      <a-box position="-6.7 1.78 -3.0" width="0.38" height="3.4" depth="0.38" color="#efe5d4" roughness="0.72"></a-box>
+      <a-box position="6.7 1.78 -3.0" width="0.38" height="3.4" depth="0.38" color="#efe5d4" roughness="0.72"></a-box>
+
+      <!-- Dramatic Open-Beam Cedar Pergola Roof (casts gorgeous linear shadow stripes!) -->
+      <a-box position="0 3.55 3.1" width="14.6" height="0.24" depth="0.24" color="#5c3a20" shadow="cast: true"></a-box>
+      <a-box position="0 3.55 -3.0" width="14.6" height="0.24" depth="0.24" color="#5c3a20" shadow="cast: true"></a-box>
+      <a-box position="-6.0 3.74 0" width="0.14" height="0.2" depth="7.4" color="#784d2c" shadow="cast: true"></a-box>
+      <a-box position="-4.5 3.74 0" width="0.14" height="0.2" depth="7.4" color="#784d2c" shadow="cast: true"></a-box>
+      <a-box position="-3.0 3.74 0" width="0.14" height="0.2" depth="7.4" color="#784d2c" shadow="cast: true"></a-box>
+      <a-box position="-1.5 3.74 0" width="0.14" height="0.2" depth="7.4" color="#784d2c" shadow="cast: true"></a-box>
+      <a-box position="0 3.74 0" width="0.14" height="0.2" depth="7.4" color="#784d2c" shadow="cast: true"></a-box>
+      <a-box position="1.5 3.74 0" width="0.14" height="0.2" depth="7.4" color="#784d2c" shadow="cast: true"></a-box>
+      <a-box position="3.0 3.74 0" width="0.14" height="0.2" depth="7.4" color="#784d2c" shadow="cast: true"></a-box>
+      <a-box position="4.5 3.74 0" width="0.14" height="0.2" depth="7.4" color="#784d2c" shadow="cast: true"></a-box>
+      <a-box position="6.0 3.74 0" width="0.14" height="0.2" depth="7.4" color="#784d2c" shadow="cast: true"></a-box>
+
+      <!-- 3 Full Sculpted Round Dining Sets (12 seats total) -->
+      <a-gltf-model src="#mod-dining" position="-4.3 0.1 0.9" gltf-shadows="cast: true; receive: true"></a-gltf-model>
+      <a-gltf-model src="#mod-dining" position="0 0.1 0.9" gltf-shadows="cast: true; receive: true"></a-gltf-model>
+      <a-gltf-model src="#mod-dining" position="4.3 0.1 0.9" gltf-shadows="cast: true; receive: true"></a-gltf-model>
+
+      <!-- Hanging Brass Pendant Lanterns over Dining Tables -->
+      <a-gltf-model src="#mod-lantern" position="-4.3 2.15 0.9" scale="0.62 0.62 0.62"></a-gltf-model>
+      <a-gltf-model src="#mod-lantern" position="0 2.15 0.9" scale="0.62 0.62 0.62"></a-gltf-model>
+      <a-gltf-model src="#mod-lantern" position="4.3 2.15 0.9" scale="0.62 0.62 0.62"></a-gltf-model>
+      <a-entity class="lantern-light" position="-4.3 2.3 0.9" light="type: point; color: #ffba66; intensity: 1.15; distance: 8.5; decay: 2"></a-entity>
+      <a-entity class="lantern-light" position="0 2.3 0.9" light="type: point; color: #ffba66; intensity: 1.15; distance: 8.5; decay: 2"></a-entity>
+      <a-entity class="lantern-light" position="4.3 2.3 0.9" light="type: point; color: #ffba66; intensity: 1.15; distance: 8.5; decay: 2"></a-entity>
+
+      <!-- Hotspot Marker tucked to right corner so signage remains unobstructed -->
+      <a-octahedron
+        position="5.6 1.55 3.6"
+        radius="0.13"
+        material="color: #e6be6a; emissive: #d4a657; emissiveIntensity: 0.72; metalness: 0.25; roughness: 0.3"
+        animation="property: rotation; to: 0 360 0; loop: true; dur: 5200; easing: linear"
+        animation__bob="property: position; from: 5.6 1.48 3.6; to: 5.6 1.66 3.6; dir: alternate; loop: true; dur: 1900; easing: easeInOutSine"
+        interactive-hotspot="facility: restaurant; label: Dune Terrace Restaurant — Click for menu & info"
+      ></a-octahedron>
+    </a-entity>
+
+    <!-- =====================================================================
+         FACILITY 5: TIERED FOUNTAIN GARDEN & SUNKEN FIREPIT LOUNGE
+         ===================================================================== -->
+    <a-entity id="facility-fountain" position="13.2 0 -1.2" proximity-trigger="facility: fountain; radius: 5.5">
+      <!-- Subtle raised circular travertine garden dais -->
+      <a-cylinder position="0 0.02 0" radius="4.6" height="0.04" material="src: #tex-travertine; roughness: 0.7" texture-repeat="x: 3; y: 3" shadow="receive: true"></a-cylinder>
+      <!-- Multi-tiered sculpted limestone fountain + live arcing water jets -->
+      <a-gltf-model src="#mod-fountain" position="0 0.04 0" gltf-shadows="cast: true; receive: true"></a-gltf-model>
+      <a-entity position="0 0.04 0" fountain-jets="count: 36"></a-entity>
+
+      <!-- Garden amphorae & agave rosettes -->
+      <a-gltf-model src="#mod-amphora" position="-3.4 0.04 -3.1" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="-3.4 0.89 -3.1" scale="0.5 0.5 0.5"></a-gltf-model>
+      <a-gltf-model src="#mod-amphora" position="3.4 0.04 -3.1" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="3.4 0.89 -3.1" scale="0.5 0.5 0.5"></a-gltf-model>
+      <a-gltf-model src="#mod-amphora" position="3.4 0.04 3.1" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="3.4 0.89 3.1" scale="0.5 0.5 0.5"></a-gltf-model>
+      <a-gltf-model src="#mod-lantern" position="-3.5 0.04 2.8" scale="0.88 0.88 0.88"></a-gltf-model>
+      <a-entity class="lantern-light" position="-3.5 0.7 2.8" light="type: point; color: #ffba66; intensity: 1.15; distance: 7; decay: 2"></a-entity>
+
+      <!-- Hotspot Marker -->
+      <a-octahedron
+        position="-3.2 1.65 0"
+        radius="0.13"
+        material="color: #5ee5e1; emissive: #2abdb8; emissiveIntensity: 0.72; metalness: 0.2; roughness: 0.3"
+        animation="property: rotation; to: 0 360 0; loop: true; dur: 5200; easing: linear"
+        interactive-hotspot="facility: fountain; label: Fountain Courtyard — Click for info"
+      ></a-octahedron>
+    </a-entity>
+
+    <!-- Sunken Firepit Evening Lounge -->
+    <a-entity id="facility-firepit" position="11.2 0 11.2" proximity-trigger="facility: firepit; radius: 5.2">
+      <a-cylinder position="0 0.02 0" radius="4.3" height="0.04" material="src: #tex-sand; bumpMap: #tex-sand-bump; bumpScale: 0.04; roughness: 0.94" texture-repeat="x: 3; y: 3" shadow="receive: true"></a-cylinder>
+      <a-gltf-model src="#mod-firepit" position="0 0.04 0" rotation="0 30 0" gltf-shadows="cast: true; receive: true"></a-gltf-model>
+      <!-- Flickering firepit flames + dynamic warm light -->
+      <a-entity position="0 0.04 0" firepit-flame>
+        <a-entity id="firepit-light" data-base="2.1" position="0 0.95 0" light="type: point; color: #ff8c38; intensity: 2.1; distance: 12; decay: 2"></a-entity>
+      </a-entity>
+      <!-- Flanking lanterns & hotspot -->
+      <a-gltf-model src="#mod-lantern" position="-3.4 0.04 2.4" scale="0.86 0.86 0.86"></a-gltf-model>
+      <a-gltf-model src="#mod-lantern" position="3.2 0.04 -2.2" scale="0.86 0.86 0.86"></a-gltf-model>
+      <a-octahedron
+        position="-3.2 1.45 -1.4"
+        radius="0.13"
+        material="color: #ffb15e; emissive: #ff8229; emissiveIntensity: 0.78; metalness: 0.18; roughness: 0.3"
+        animation="property: rotation; to: 0 360 0; loop: true; dur: 5200; easing: linear"
+        interactive-hotspot="facility: firepit; label: Sunken Firepit Lounge — Click for info"
+      ></a-octahedron>
+    </a-entity>
+
+    <!-- ===================== DESERT LANDSCAPING (PALMS, AGAVES, ROCKS) ===================== -->
+    <a-entity id="landscaping">
+      <!-- Swaying Date Palms Framing the Resort -->
+      <a-entity position="-7.5 0 21.5" rotation="0 25 0" swaying-foliage="amplitude: 1.5; speed: 0.78; phase: 0.0">
+        <a-gltf-model src="#mod-palm" scale="1.05 1.05 1.05" gltf-shadows></a-gltf-model>
+      </a-entity>
+      <a-entity position="7.2 0 21.8" rotation="0 -140 0" swaying-foliage="amplitude: 1.4; speed: 0.82; phase: 1.1">
+        <a-gltf-model src="#mod-palm" scale="0.98 0.98 0.98" gltf-shadows></a-gltf-model>
+      </a-entity>
+      <a-entity position="-10.8 0 11.2" rotation="0 70 0" swaying-foliage="amplitude: 1.6; speed: 0.72; phase: 2.3">
+        <a-gltf-model src="#mod-palm" scale="1.12 1.12 1.12" gltf-shadows></a-gltf-model>
+      </a-entity>
+      <a-entity position="16.8 0 4.5" rotation="0 -110 0" swaying-foliage="amplitude: 1.5; speed: 0.85; phase: 0.7">
+        <a-gltf-model src="#mod-palm" scale="1.08 1.08 1.08" gltf-shadows></a-gltf-model>
+      </a-entity>
+      <a-entity position="16.8 0 -6.8" rotation="0 -160 0" swaying-foliage="amplitude: 1.3; speed: 0.76; phase: 3.1">
+        <a-gltf-model src="#mod-palm" scale="1.0 1.0 1.0" gltf-shadows></a-gltf-model>
+      </a-entity>
+      <a-entity position="11.2 0 -13.6" rotation="0 -45 0" swaying-foliage="amplitude: 1.6; speed: 0.8; phase: 1.7">
+        <a-gltf-model src="#mod-palm" scale="1.14 1.14 1.14" gltf-shadows></a-gltf-model>
+      </a-entity>
+      <a-entity position="-11.5 0 -13.5" rotation="0 45 0" swaying-foliage="amplitude: 1.4; speed: 0.74; phase: 2.9">
+        <a-gltf-model src="#mod-palm" scale="1.08 1.08 1.08" gltf-shadows></a-gltf-model>
+      </a-entity>
+      <a-entity position="-15.8 0 -8.2" rotation="0 120 0" swaying-foliage="amplitude: 1.3; speed: 0.86; phase: 0.4">
+        <a-gltf-model src="#mod-palm" scale="0.94 0.94 0.94" gltf-shadows></a-gltf-model>
+      </a-entity>
+      <a-entity position="6.2 0 15.8" rotation="0 -80 0" swaying-foliage="amplitude: 1.5; speed: 0.77; phase: 4.1">
+        <a-gltf-model src="#mod-palm" scale="0.96 0.96 0.96" gltf-shadows></a-gltf-model>
+      </a-entity>
+
+      <!-- Sculpted Desert Agave Rosettes -->
+      <a-gltf-model src="#mod-agave" position="-8.5 0 4.5" scale="1.15 1.15 1.15" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="-8.5 0 -7.2" scale="1.05 1.05 1.05" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="8.2 0 -7.6" scale="1.1 1.1 1.1" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="16.2 0 13.8" scale="1.25 1.25 1.25" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="-5.2 0 22.8" scale="1.1 1.1 1.1" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-agave" position="5.4 0 22.8" scale="1.18 1.18 1.18" gltf-shadows></a-gltf-model>
+
+      <!-- Stratified Wind-Eroded Sandstone Boulders -->
+      <a-gltf-model src="#mod-rock" position="-11.5 0 22.5" scale="1.2 1.1 1.2" rotation="0 40 0" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-rock" position="11.2 0 22.2" scale="1.35 1.15 1.15" rotation="0 -115 0" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-rock" position="17.2 0 11.2" scale="1.0 0.9 1.0" rotation="0 25 0" gltf-shadows></a-gltf-model>
+      <a-gltf-model src="#mod-rock" position="-16.4 0 -13.2" scale="1.4 1.25 1.2" rotation="0 160 0" gltf-shadows></a-gltf-model>
+    </a-entity>
+  </a-scene>
+</body>
+</html>
